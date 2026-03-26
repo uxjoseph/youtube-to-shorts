@@ -1,75 +1,61 @@
+---
+name: shorts
+description: "Converts a YouTube video into three vertical short-form clips (9:16, 30–60s each) with Korean subtitles by downloading via yt-dlp, selecting highlights with the video_analyzer sub-agent, cropping with FFmpeg, and overlaying styled captions. Use when creating YouTube Shorts from an existing video URL, extracting highlight clips, or batch-producing short-form vertical content with subtitles."
+---
+
 # /shorts
 
-유튜브 URL을 입력받아 쇼츠 영상 3개를 만드는 스킬입니다.
+Takes a YouTube URL and produces three subtitle-overlaid vertical Shorts clips in `shorts_final/`.
 
-## 사용법
+## Workflow
 
-```
-/shorts https://youtube.com/watch?v=영상ID
-```
+1. **Download video** — fetch the best ≤1080p MP4 and auto-subtitles (Korean/English SRT) with `yt-dlp` into `output/`.
 
-## 실행 순서
-
-1. **영상 다운로드**: yt-dlp를 사용하여 `output/` 폴더에 영상 다운로드
-2. **자막 생성**: yt-dlp로 자막도 함께 다운로드 (없으면 whisper 사용)
-3. **하이라이트 분석**: `video_analyzer.md` 서브에이전트를 호출하여 쇼츠로 만들기 좋은 구간 3개 선택
-4. **세로 영상 추출**: FFmpeg로 9:16 비율(1080x1920) 클립 추출
-5. **자막 합성**: 클립에 자막 오버레이
-
-## 사용 도구
-
-- `yt-dlp`: 유튜브 영상 및 자막 다운로드
-- `ffmpeg`: 영상 편집, 크롭, 자막 합성
-
-## 자막 스타일
-
-- **제목**: 상단 배치, 노란색(#FFFF00), 100pt, 굵게
-- **본문 자막**: 하단 배치, 흰색(#FFFFFF), 74pt
-
-## 작업 단계별 명령어
-
-### 1. 영상 다운로드
 ```bash
 yt-dlp -f "bestvideo[height<=1080]+bestaudio/best[height<=1080]" \
   --merge-output-format mp4 \
   --write-auto-sub --sub-lang ko,en \
   --convert-subs srt \
   -o "output/%(title)s.%(ext)s" \
-  "유튜브URL"
+  "<URL>"
 ```
 
-### 2. 자막 파일 확인
-- `output/` 폴더에서 `.srt` 파일 확인
-- 자막이 없으면 whisper로 생성 가능
+2. **Verify subtitles** — check `output/` for `.srt` files. If none exist, generate with Whisper.
 
-### 3. 서브에이전트 호출
-`video_analyzer.md` 에이전트에게 자막 파일을 전달하여 하이라이트 3개 선택
+3. **Select highlights** — pass the SRT to the `video_analyzer.md` sub-agent, which returns three 30–60 s highlight segments with timestamps, rationale, and suggested titles. See [video_analyzer.md](video_analyzer.md) for selection criteria.
 
-### 4. 세로 영상 클립 추출
+4. **Extract vertical clips** — for each highlight, crop to 9:16 (1080×1920) with FFmpeg:
+
 ```bash
-ffmpeg -i "input.mp4" -ss 시작시간 -t 길이 \
+ffmpeg -i "input.mp4" -ss <start> -t <duration> \
   -vf "crop=ih*9/16:ih,scale=1080:1920" \
   -c:v libx264 -c:a aac \
   "output_clip.mp4"
 ```
 
-### 5. 자막 합성
+5. **Overlay subtitles** — burn styled captions onto each clip:
+
 ```bash
 ffmpeg -i "clip.mp4" \
   -vf "subtitles=subtitle.srt:force_style='FontSize=74,PrimaryColour=&HFFFFFF,Alignment=2,MarginV=100'" \
   -c:v libx264 -c:a copy \
-  "shorts_final/short_1.mp4"
+  "shorts_final/short_<N>.mp4"
 ```
 
-## 결과물
+## Caption Style
 
-`shorts_final/` 폴더에 3개의 쇼츠 영상 저장:
-- `short_1.mp4`
-- `short_2.mp4`
-- `short_3.mp4`
+| Element | Position | Color | Size | Weight |
+|---------|----------|-------|------|--------|
+| Title | Top | Yellow (#FFFF00) | 100 pt | Bold |
+| Body | Bottom | White (#FFFFFF) | 74 pt | Regular |
 
-## 주의사항
+## Requirements
 
-- 영상 길이는 30~60초로 제한
-- 세로 화면에서 중요한 부분이 잘리지 않도록 확인
-- 자막은 가독성 있게 배치
+- `yt-dlp` — video and subtitle download
+- `ffmpeg` — crop, scale, and subtitle burn-in
+
+## Constraints
+
+- Each clip must be 30–60 seconds long.
+- Verify that the centre-crop keeps the main subject visible.
+- Subtitles must remain legible on mobile screens.
